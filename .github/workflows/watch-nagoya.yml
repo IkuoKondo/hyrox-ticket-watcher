@@ -1,21 +1,30 @@
-name: Nagoya readiness probe
+name: HYROX Nagoya ticket watch
 
 on:
   schedule:
-    # 1日3回、JSTの時間帯をずらして「待機列が無くなり監視できる状態か」を確認
-    # UTC 01:00 / 09:00 / 15:00 = JST 10:00 / 18:00 / 翌00:00
-    - cron: "0 1,9,15 * * *"
-  workflow_dispatch: {}   # 手動実行ボタン用
+    # 10分おき（GitHub の都合で数分ずれる/間引かれることがあります＝ベストエフォート）
+    # イベントが近づいたら "*/5 * * * *" に縮めてもOK（公開リポジトリなので費用は無料）
+    - cron: "*/10 * * * *"
+  workflow_dispatch:      # 手動実行ボタン用
+    inputs:
+      test_slack:
+        description: "Slack疎通テスト（シンプルな確認メッセージを送る）"
+        type: boolean
+        default: false
+      test_alert:
+        description: "空き検知通知の【見本】をSlackに送る（本番の見た目を確認）"
+        type: boolean
+        default: false
 
 concurrency:
-  group: nagoya-probe
+  group: hyrox-watch-nagoya
   cancel-in-progress: false
 
 permissions:
   contents: write   # nagoya_state.json の更新をコミットするため
 
 jobs:
-  probe:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,9 +42,11 @@ jobs:
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
 
-      - name: 名古屋の監視可否をチェック
+      - name: 名古屋の空き状況をチェック
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TEST_SLACK: ${{ inputs.test_slack }}
+          TEST_ALERT: ${{ inputs.test_alert }}
         run: python check_nagoya.py
 
       - name: 状態の変化を保存（変わったときだけコミット）
@@ -45,7 +56,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add nagoya_state.json
-            git commit -m "chore: update nagoya probe state [skip ci]"
+            git commit -m "chore: update nagoya ticket state [skip ci]"
             git push
           else
             echo "名古屋の状態に変化なし。コミットしません。"
@@ -55,6 +66,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: nagoya-debug
+          name: nagoya-debug-screenshot
           path: debug/
           if-no-files-found: ignore
